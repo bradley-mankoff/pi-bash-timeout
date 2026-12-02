@@ -23,6 +23,6 @@ The opinionated policy lives outside this directory in `../../rules/require-read
 
 ## Updating and verification
 
-Fetch an explicit upstream revision, compare the original rule and types against this revision, and port relevant fixes while retaining the adapters above. Update this record and preserve the license. Run `pnpm check` and `pnpm sync:skill-assets` as required by repository guidance.
+Fetch an explicit upstream revision, compare the original rule and types against this revision, and port relevant fixes while retaining the adapters above. Update this record and preserve the license. The pnpm scripts that the upstream repository runs (`pnpm check`, `pnpm sync:skill-assets`) do not exist in this project, so they are not part of this copy's verification.
 
-Focused Oxlint RuleTester cases live in `../../rules/require-readable-spacing.test.ts`; they test exact fixes, JSDoc/trailing comments, same-line statements, semicolon-free code, TypeScript exports/overloads, Effect-style generators, and upstream removal behavior. `../../rules/require-readable-spacing-cli.test.ts` verifies the exported plugin through the native Oxlint CLI on multiple files, including rejection, autofix, and repeated-fix stability. The complete upstream JS/TS test suites have not been ported; this is focused compatibility evidence, not a claim of full upstream conformance.
+The upstream RuleTester cases for this rule (`require-readable-spacing.test.ts` and `require-readable-spacing-cli.test.ts`) are not copied, because test files are left out of this folder. This copy therefore has no tests of its own. Its check is `npm run lint` on this repository, which loads the rule and reports its findings; the rule's upstream behaviour is not verified beyond that.

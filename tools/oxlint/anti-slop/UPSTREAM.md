@@ -30,10 +30,12 @@ Each rule below is one that `@cloudflare/oxlint-config` 0.2.0 does not have, so 
 
 ## Differences from upstream
 
-- None in the copied rule and helper files. Their relative imports (`../shared/`, `../vendor/`) still work because this folder keeps upstream's layout.
+- `no-runtime-typeof` and `require-safety-comment-for-type-assertion`: the upstream `allowInTypeGuards` and `markers` options are removed, with the helpers only they used. This project's config sets no options, so the rules report the same as upstream does with its defaults.
+- `no-shape-in-symbol-names`: the exported constant is named `noShapeInSymbolNamesRule` instead of upstream's `noForbiddenTermInSymbolNamesRule`, so it matches the file and the rule id.
+- The other copied files are unchanged. Their relative imports (`../shared/`, `../vendor/`) still work because this folder keeps upstream's layout.
 - `index.ts` is new: it imports the six rules and registers them under the names listed above.
 - Upstream pins `oxlint` and `@oxlint/plugins` at 1.78.0. This project pins 1.96.0 for both, so the copied rules run on the newer plugin API. `npm run lint` loads all six rules on that version.
 
 ## Updating
 
-To take a newer anti-slop commit, compare each copied file against the new upstream file, port only the changes that matter, and update the commit hash at the top of this file.
+To take a newer anti-slop commit, compare each copied file against the new upstream file, port only the changes that matter, keep the edits listed under "Differences from upstream" or drop them deliberately, and update the commit hash at the top of this file.
