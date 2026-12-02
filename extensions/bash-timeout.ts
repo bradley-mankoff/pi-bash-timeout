@@ -16,14 +16,21 @@ const DEFAULT_TIMEOUT_SECONDS = 1800;
  */
 const timeoutSeconds = (): number => {
 	const configured = Number(process.env.PI_BASH_TIMEOUT_SECONDS);
+
 	return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_TIMEOUT_SECONDS;
 };
 
 export default function bashTimeout(pi: ExtensionAPI): void {
 	const timeout = timeoutSeconds();
 	pi.on("tool_call", (event) => {
-		if (event.toolName !== "bash") return;
-		if (event.input.timeout !== undefined) return;
+		if (event.toolName !== "bash") {
+			return;
+		}
+
+		if (event.input.timeout !== undefined) {
+			return;
+		}
+
 		event.input.timeout = timeout;
 	});
 }
