@@ -11,26 +11,64 @@
  * A request past the end of the array finishes with "done".
  */
 import { readFileSync } from "node:fs";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { Api, AssistantMessage, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type {
+	Api,
+	AssistantMessage,
+	JsonObject,
+	Model,
+	SimpleStreamOptions,
+	TranscriptContext,
+} from "@earendil-works/pi-ai";
 
 const api = "bash-timeout-test";
 
-type Step = { text: string } | { tool: string; arguments: Record<string, unknown> };
+type Step = { text: string } | { tool: string; arguments: JsonObject };
+
+/** Whether a parsed JSON value is one scripted step: text to finish with or a tool to call. */
+function isStep(value: unknown): value is Step {
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+
+	if ("text" in value) {
+		return typeof value.text === "string";
+	}
+
+	return (
+		"tool" in value &&
+		"arguments" in value &&
+		typeof value.tool === "string" &&
+		typeof value.arguments === "object" &&
+		value.arguments !== null &&
+		!Array.isArray(value.arguments)
+	);
+}
+
+/** Whether a parsed JSON value is the array of steps the script file holds. */
+function isStepArray(value: unknown): value is Array<Step> {
+	return Array.isArray(value) && value.every(isStep);
+}
 
 /** The steps the script file holds; none when `BASH_TIMEOUT_TEST_SCRIPT` names no file. */
 const scriptPath = process.env.BASH_TIMEOUT_TEST_SCRIPT;
-const script: Array<Step> = scriptPath ? (JSON.parse(readFileSync(scriptPath, "utf8")) as Array<Step>) : [];
+const scriptJson: unknown = scriptPath ? JSON.parse(readFileSync(scriptPath, "utf8")) : [];
+
+if (!isStepArray(scriptJson)) {
+	throw new Error(`BASH_TIMEOUT_TEST_SCRIPT holds no array of steps: ${scriptPath}`);
+}
+
+const script: Array<Step> = scriptJson;
 
 /** How many model requests this process has answered: each one takes the next step. */
 let stepsServed = 0;
 
-const model = (id: string) => ({
+const model = (id: string): ProviderModelConfig => ({
 	id,
 	name: id,
 	reasoning: false,
-	input: ["text"] as Array<"text" | "image">,
+	input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 100_000,
 	maxTokens: 4096,
@@ -55,7 +93,7 @@ const message = (requested: Model<Api>, rest: Partial<AssistantMessage>): Assist
 	...rest,
 });
 
-const streamSimple = (requested: Model<Api>, _context: unknown, _options?: SimpleStreamOptions) => {
+const streamSimple = (requested: Model<Api>, _context: TranscriptContext, _options?: SimpleStreamOptions) => {
 	const step = script[stepsServed] ?? { text: "done" };
 	stepsServed += 1;
 	const stream = createAssistantMessageEventStream();
