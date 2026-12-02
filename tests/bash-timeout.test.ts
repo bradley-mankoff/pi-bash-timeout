@@ -6,26 +6,28 @@
  * few seconds so a timeout test finishes quickly.
  */
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(import.meta.dirname, "..");
 const bashTimeoutExtension = path.join(repoRoot, "extensions", "bash-timeout.ts");
 const testProvider = path.join(repoRoot, "tests", "fixtures", "bash-timeout-test-provider.ts");
 
 type Step = { text: string } | { tool: string; arguments: Record<string, unknown> };
+
 type ProtocolRecord = { type: string; [key: string]: unknown };
+
 type Message = Record<string, unknown>;
 
 /** What the scripted agent does on each model request. */
 const bashCall = (arguments_: Record<string, unknown>): Step => ({ tool: "bash", arguments: arguments_ });
 
 /** A pi session in RPC mode, whose agent runs `script` one step per model request. */
-function startPi(options: { defaultSeconds: number; script: Step[] }) {
+function startPi(options: { defaultSeconds: number; script: Array<Step> }) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-bash-timeout-"));
 	const home = path.join(dir, "home");
 	const agentDir = path.join(dir, "pi-agent");
@@ -64,7 +66,7 @@ function startPi(options: { defaultSeconds: number; script: Step[] }) {
 		},
 	);
 
-	const events: ProtocolRecord[] = [];
+	const events: Array<ProtocolRecord> = [];
 	const waiters = new Set<() => void>();
 	const pending = new Map<string, (response: ProtocolRecord) => void>();
 	let buffer = "";
@@ -75,21 +77,31 @@ function startPi(options: { defaultSeconds: number; script: Step[] }) {
 	child.stdout!.on("data", (chunk: string) => {
 		buffer += chunk;
 		let newline = buffer.indexOf("\n");
+
 		while (newline >= 0) {
 			const line = buffer.slice(0, newline).replace(/\r$/, "");
 			buffer = buffer.slice(newline + 1);
 			newline = buffer.indexOf("\n");
-			if (!line) continue;
+
+			if (!line) {
+				continue;
+			}
+
 			const record = JSON.parse(line) as ProtocolRecord;
 			const id = typeof record.id === "string" ? record.id : undefined;
+
 			if (record.type === "response" && id && pending.has(id)) {
 				const resolve = pending.get(id)!;
 				pending.delete(id);
 				resolve(record);
 				continue;
 			}
+
 			events.push(record);
-			for (const wake of [...waiters]) wake();
+
+			for (const wake of waiters) {
+				wake();
+			}
 		}
 	});
 	child.stderr!.setEncoding("utf8");
@@ -99,11 +111,13 @@ function startPi(options: { defaultSeconds: number; script: Step[] }) {
 
 	const request = (command: Record<string, unknown>): Promise<ProtocolRecord> => {
 		const id = `req-${++nextId}`;
+
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
 				pending.delete(id);
 				reject(new Error(`pi did not answer ${String(command.type)}\n${stderr}\n${JSON.stringify(events)}`));
-			}, 15000);
+			}, 15_000);
+
 			pending.set(id, (response) => {
 				clearTimeout(timer);
 				resolve(response);
@@ -117,27 +131,43 @@ function startPi(options: { defaultSeconds: number; script: Step[] }) {
 		const check = () => {
 			for (const event of events.slice(after)) {
 				const value = pick(event);
-				if (value !== undefined) return value;
+
+				if (value !== undefined) {
+					return value;
+				}
 			}
+
 			return undefined;
 		};
+
 		const found = check();
-		if (found !== undefined) return Promise.resolve(found);
+
+		if (found !== undefined) {
+			return Promise.resolve(found);
+		}
+
 		return new Promise<T>((resolve, reject) => {
 			const timer = setTimeout(() => {
 				cleanup();
 				reject(new Error(`timed out waiting for ${what}\n${stderr}\n${JSON.stringify(events.slice(after))}`));
-			}, 15000);
+			}, 15_000);
+
 			const wake = () => {
 				const value = check();
-				if (value === undefined) return;
+
+				if (value === undefined) {
+					return;
+				}
+
 				cleanup();
 				resolve(value);
 			};
+
 			const cleanup = () => {
 				clearTimeout(timer);
 				waiters.delete(wake);
 			};
+
 			waiters.add(wake);
 		});
 	};
@@ -147,9 +177,10 @@ function startPi(options: { defaultSeconds: number; script: Step[] }) {
 		waitFor((event) => (event.type === "agent_settled" ? event : undefined), "the turn to end", after);
 
 	/** The conversation pi holds. */
-	const messages = async (): Promise<Message[]> => {
+	const messages = async (): Promise<Array<Message>> => {
 		const { data } = await request({ type: "get_messages" });
-		return (data as { messages: Message[] }).messages;
+
+		return (data as { messages: Array<Message> }).messages;
 	};
 
 	const stop = async (): Promise<void> => {
@@ -159,6 +190,7 @@ function startPi(options: { defaultSeconds: number; script: Step[] }) {
 				child.kill("SIGKILL");
 				resolve();
 			}, 5000);
+
 			child.once("exit", () => {
 				clearTimeout(timer);
 				resolve();
@@ -171,31 +203,44 @@ function startPi(options: { defaultSeconds: number; script: Step[] }) {
 }
 
 /** The one bash tool result in `messages`. */
-function bashResult(messages: Message[]): Message {
+function bashResult(messages: Array<Message>): Message {
 	const results = messages.filter((message) => message.role === "toolResult" && message.toolName === "bash");
 	assert.equal(results.length, 1, "the agent's one bash call has a result");
+
 	return results[0];
 }
 
 /** The text a message carries. */
 const textOf = (message: Message): string => {
 	const { content } = message;
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
+
+	if (typeof content === "string") {
+		return content;
+	}
+
+	if (!Array.isArray(content)) {
+		return "";
+	}
+
 	return content
 		.flatMap((part) => {
-			if (typeof part !== "object" || part === null) return [];
+			if (typeof part !== "object" || part === null) {
+				return [];
+			}
+
 			const { type, text } = part as { type?: unknown; text?: unknown };
+
 			return type === "text" && typeof text === "string" ? [text] : [];
 		})
 		.join("\n");
 };
 
-test("a bash call that names no timeout ends with pi's timeout at PI_BASH_TIMEOUT_SECONDS", async () => {
+void test("a bash call that names no timeout ends with pi's timeout at PI_BASH_TIMEOUT_SECONDS", async () => {
 	const pi = startPi({
 		defaultSeconds: 2,
 		script: [bashCall({ command: "sleep 10" }), { text: "done" }],
 	});
+
 	try {
 		await pi.request({ type: "get_state" });
 		const after = pi.events.length;
@@ -208,11 +253,12 @@ test("a bash call that names no timeout ends with pi's timeout at PI_BASH_TIMEOU
 	}
 });
 
-test("a bash call that names its own timeout keeps it", async () => {
+void test("a bash call that names its own timeout keeps it", async () => {
 	const pi = startPi({
 		defaultSeconds: 2,
 		script: [bashCall({ command: "sleep 3 && echo kept-its-timeout", timeout: 5 }), { text: "done" }],
 	});
+
 	try {
 		await pi.request({ type: "get_state" });
 		const after = pi.events.length;
