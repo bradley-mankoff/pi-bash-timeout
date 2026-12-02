@@ -12,19 +12,47 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import type { JsonObject, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const bashTimeoutExtension = path.join(repoRoot, "extensions", "bash-timeout.ts");
 const testProvider = path.join(repoRoot, "tests", "fixtures", "bash-timeout-test-provider.ts");
 
-type Step = { text: string } | { tool: string; arguments: Record<string, unknown> };
+type Step = { text: string } | { tool: string; arguments: JsonObject };
 
-type ProtocolRecord = { type: string; [key: string]: unknown };
+/** An RPC record pi wrote: an object with a string `type`, plus its JSON fields. */
+type ProtocolRecord = JsonObject & { type: string };
 
-type Message = Record<string, unknown>;
+/** Whether a parsed JSON line is an RPC record pi wrote: an object with a string `type`. */
+function isProtocolRecord(value: unknown): value is ProtocolRecord {
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+
+	return "type" in value && typeof value.type === "string";
+}
+
+/** Whether a record answers a pending request: `type` is `response` and `id` names it. */
+function isNamedResponse(value: ProtocolRecord): value is ProtocolRecord & { id: string } {
+	return value.type === "response" && typeof value.id === "string";
+}
+
+/** Whether `get_messages` answered with a conversation: an object holding a `messages` array. */
+function isMessagesPayload(value: unknown): value is { messages: Array<Message> } {
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+
+	return "messages" in value && Array.isArray(value.messages);
+}
+
+/** Whether a conversation message is the result of the agent's bash call. */
+function isBashResult(value: Message): value is ToolResultMessage {
+	return value.role === "toolResult" && value.toolName === "bash";
+}
 
 /** What the scripted agent does on each model request. */
-const bashCall = (arguments_: Record<string, unknown>): Step => ({ tool: "bash", arguments: arguments_ });
+const bashCall = (arguments_: JsonObject): Step => ({ tool: "bash", arguments: arguments_ });
 
 /** A pi session in RPC mode, whose agent runs `script` one step per model request. */
 function startPi(options: { defaultSeconds: number; script: Array<Step> }) {
@@ -87,12 +115,17 @@ function startPi(options: { defaultSeconds: number; script: Array<Step> }) {
 				continue;
 			}
 
-			const record = JSON.parse(line) as ProtocolRecord;
-			const id = typeof record.id === "string" ? record.id : undefined;
+			const parsed: unknown = JSON.parse(line);
 
-			if (record.type === "response" && id && pending.has(id)) {
-				const resolve = pending.get(id)!;
-				pending.delete(id);
+			if (!isProtocolRecord(parsed)) {
+				continue;
+			}
+
+			const record = parsed;
+
+			if (isNamedResponse(record) && pending.has(record.id)) {
+				const resolve = pending.get(record.id)!;
+				pending.delete(record.id);
 				resolve(record);
 				continue;
 			}
@@ -109,7 +142,7 @@ function startPi(options: { defaultSeconds: number; script: Array<Step> }) {
 		stderr += chunk;
 	});
 
-	const request = (command: Record<string, unknown>): Promise<ProtocolRecord> => {
+	const request = (command: JsonObject): Promise<ProtocolRecord> => {
 		const id = `req-${++nextId}`;
 
 		return new Promise((resolve, reject) => {
@@ -180,7 +213,11 @@ function startPi(options: { defaultSeconds: number; script: Array<Step> }) {
 	const messages = async (): Promise<Array<Message>> => {
 		const { data } = await request({ type: "get_messages" });
 
-		return (data as { messages: Array<Message> }).messages;
+		if (!isMessagesPayload(data)) {
+			throw new Error(`get_messages answered without a messages array: ${JSON.stringify(data)}`);
+		}
+
+		return data.messages;
 	};
 
 	const stop = async (): Promise<void> => {
@@ -203,35 +240,19 @@ function startPi(options: { defaultSeconds: number; script: Array<Step> }) {
 }
 
 /** The one bash tool result in `messages`. */
-function bashResult(messages: Array<Message>): Message {
-	const results = messages.filter((message) => message.role === "toolResult" && message.toolName === "bash");
+function bashResult(messages: Array<Message>): ToolResultMessage {
+	const results = messages.filter(isBashResult);
 	assert.equal(results.length, 1, "the agent's one bash call has a result");
 
 	return results[0];
 }
 
-/** The text a message carries. */
-const textOf = (message: Message): string => {
+/** The text a bash result carries. */
+const textOf = (message: ToolResultMessage): string => {
 	const { content } = message;
 
-	if (typeof content === "string") {
-		return content;
-	}
-
-	if (!Array.isArray(content)) {
-		return "";
-	}
-
 	return content
-		.flatMap((part) => {
-			if (typeof part !== "object" || part === null) {
-				return [];
-			}
-
-			const { type, text } = part as { type?: unknown; text?: unknown };
-
-			return type === "text" && typeof text === "string" ? [text] : [];
-		})
+		.flatMap((part) => (part.type === "text" ? [part.text] : []))
 		.join("\n");
 };
 

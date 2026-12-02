@@ -15,7 +15,8 @@ export default defineConfig({
 	jsPlugins: [{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" }],
 	rules: {
 		"anti-slop/no-module-mocking": "error",
-		"anti-slop/no-runtime-typeof": "error",
+		// The tests read JSON that pi writes, so `typeof` is allowed only inside type predicates.
+		"anti-slop/no-runtime-typeof": ["error", { allowInTypeGuards: true }],
 		"anti-slop/no-shape-in-symbol-names": "error",
 		"anti-slop/no-unknown-parameters": "error",
 		"anti-slop/require-readable-spacing": "error",

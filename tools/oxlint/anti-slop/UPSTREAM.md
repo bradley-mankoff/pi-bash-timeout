@@ -30,7 +30,8 @@ Each rule below is one that `@cloudflare/oxlint-config` 0.2.0 does not have, so 
 
 ## Differences from upstream
 
-- `no-runtime-typeof` and `require-safety-comment-for-type-assertion`: the upstream `allowInTypeGuards` and `markers` options are removed, with the helpers only they used. This project's config sets no options, so the rules report the same as upstream does with its defaults.
+- `no-runtime-typeof`: restored verbatim from upstream, including its `allowInTypeGuards` option. The config enables it with `{ allowInTypeGuards: true }` because the tests read JSON that pi writes and must check it at runtime; the checks live in type predicates at the point where the JSON is parsed.
+- `require-safety-comment-for-type-assertion`: the upstream `markers` option is removed, with the helpers only it used. This project's config sets no options, so the rule reports the same as upstream does with its defaults.
 - `no-shape-in-symbol-names`: the exported constant is named `noShapeInSymbolNamesRule` instead of upstream's `noForbiddenTermInSymbolNamesRule`, so it matches the file and the rule id.
 - The other copied files are unchanged. Their relative imports (`../shared/`, `../vendor/`) still work because this folder keeps upstream's layout.
 - `index.ts` is new: it imports the six rules and registers them under the names listed above.
