@@ -115,13 +115,11 @@ function startPi(options: { defaultSeconds: number; script: Array<Step> }) {
 				continue;
 			}
 
-			const parsed: unknown = JSON.parse(line);
+			const record: unknown = JSON.parse(line);
 
-			if (!isProtocolRecord(parsed)) {
+			if (!isProtocolRecord(record)) {
 				continue;
 			}
-
-			const record = parsed;
 
 			if (isNamedResponse(record) && pending.has(record.id)) {
 				const resolve = pending.get(record.id)!;
